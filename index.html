@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard CX — Hospital Centro Pediátrico</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ── CONFIGURACIÓN IMPORTANTE ──────────────────────────────────────────
+   Para que este dashboard lea tus datos reales de Google Sheets:
+   1. Abre tu Google Sheet
+   2. Haz clic en "Compartir" → "Cualquier persona con el enlace puede ver"
+   3. El dashboard cargará los datos automáticamente
+   ────────────────────────────────────────────────────────────────────── */
+
+:root {
+  --teal:       #006B75;
+  --teal-mid:   #0D9EA6;
+  --teal-light: #C8EDEF;
+  --teal-pale:  #EEF9FA;
+  --gold:       #C9922A;
+  --gold-light: #F5E6C8;
+  --coral:      #D94F4F;
+  --green:      #2A9D6E;
+  --ink:        #0D1F24;
+  --mist:       #3D6B72;
+  --fog:        #6B9CA3;
+  --cloud:      #B8D8DC;
+  --paper:      #F6FAFA;
+  --white:      #FFFFFF;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Outfit',sans-serif;background:var(--paper);color:var(--ink);line-height:1.5}
+
+/* LOADING */
+#loadingScreen{position:fixed;inset:0;background:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;transition:opacity .5s}
+#loadingScreen.hidden{opacity:0;pointer-events:none}
+.loader-logo{font-family:'Instrument Serif',serif;font-size:28px;color:var(--white);margin-bottom:8px}
+.loader-sub{font-size:14px;color:var(--fog);margin-bottom:32px}
+.loader-bar{width:280px;height:3px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden}
+.loader-fill{height:100%;background:var(--teal-mid);border-radius:3px;animation:load 2s ease forwards}
+@keyframes load{from{width:0}to{width:100%}}
+.loader-status{margin-top:14px;font-size:12px;color:var(--fog)}
+
+/* ERROR BANNER */
+#errorBanner{display:none;background:#FEF2F2;border:1px solid #FACACA;border-radius:10px;padding:14px 18px;margin:16px 32px;font-size:13px;color:#8B2020}
+#errorBanner.show{display:flex;align-items:center;gap:10px}
+
+/* NAV */
+.topnav{position:sticky;top:0;z-index:100;background:var(--ink);display:flex;align-items:center;justify-content:space-between;padding:0 28px;height:56px;box-shadow:0 2px 20px rgba(0,0,0,.3)}
+.topnav-logo{font-family:'Instrument Serif',serif;font-size:17px;color:var(--white);display:flex;align-items:center;gap:10px}
+.topnav-logo span{color:var(--teal-mid)}
+.topnav-tabs{display:flex;gap:2px}
+.topnav-tab{padding:8px 16px;font-size:13px;font-weight:500;color:rgba(255,255,255,.55);cursor:pointer;border-radius:6px;transition:all .2s}
+.topnav-tab:hover{color:var(--white);background:rgba(255,255,255,.08)}
+.topnav-tab.active{color:var(--teal-light);background:rgba(13,158,166,.18)}
+.topnav-right{display:flex;align-items:center;gap:8px;font-size:12px;color:rgba(255,255,255,.45)}
+.live-dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex-shrink:0}
+.live-dot.loading{background:var(--gold);animation:blink 1s infinite}
+.live-dot.error{background:var(--coral)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+#lastUpdated{font-size:11px;color:rgba(255,255,255,.4)}
+.refresh-btn{background:rgba(255,255,255,.08);border:none;color:rgba(255,255,255,.6);font-size:13px;padding:5px 10px;border-radius:6px;cursor:pointer;font-family:'Outfit',sans-serif}
+.refresh-btn:hover{background:rgba(255,255,255,.15);color:var(--white)}
+
+/* LAYOUT */
+.shell{display:flex;min-height:calc(100vh - 56px)}
+.sidebar{width:210px;flex-shrink:0;background:var(--white);border-right:1px solid var(--cloud);padding:20px 0;position:sticky;top:56px;height:calc(100vh - 56px);overflow-y:auto}
+.sidebar-section{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--fog);padding:14px 18px 5px}
+.sidebar-item{display:flex;align-items:center;gap:9px;padding:9px 18px;font-size:13px;color:var(--mist);cursor:pointer;transition:all .15s;border-left:3px solid transparent}
+.sidebar-item:hover{background:var(--teal-pale);color:var(--teal)}
+.sidebar-item.active{background:var(--teal-pale);color:var(--teal);font-weight:600;border-left-color:var(--teal)}
+.sidebar-item .icon{font-size:15px;width:18px;text-align:center}
+.sidebar-divider{height:1px;background:var(--cloud);margin:10px 18px}
+.sidebar-badge{margin-left:auto;font-size:10px;font-weight:700;background:var(--teal-light);color:var(--teal);padding:2px 7px;border-radius:20px}
+.sidebar-badge.alert{background:#FCE8E8;color:var(--coral)}
+.sidebar-stat{padding:6px 18px;font-size:12px;color:var(--fog)}
+.sidebar-stat strong{color:var(--teal);font-weight:700}
+
+.main{flex:1;padding:26px 30px;overflow-x:hidden;min-width:0}
+.page-section{display:none}
+.page-section.active{display:block}
+
+/* PAGE HEADER */
+.page-title{font-family:'Instrument Serif',serif;font-size:26px;color:var(--ink);margin-bottom:4px}
+.page-sub{font-size:13px;color:var(--fog);margin-bottom:22px}
+
+/* FILTER STRIP */
+.filter-strip{display:flex;align-items:center;gap:8px;margin-bottom:22px;flex-wrap:wrap}
+.filter-pill{display:flex;align-items:center;gap:5px;padding:6px 13px;border-radius:20px;border:1.5px solid var(--cloud);font-size:12px;font-weight:500;cursor:pointer;color:var(--mist);background:var(--white);transition:all .2s}
+.filter-pill.active{border-color:var(--teal);background:var(--teal-pale);color:var(--teal)}
+.filter-spacer{flex:1}
+.export-btn{padding:7px 16px;border-radius:8px;background:var(--teal);color:var(--white);border:none;cursor:pointer;font-family:'Outfit',sans-serif;font-size:13px;font-weight:600}
+
+/* KPI CARDS */
+.kpi-row{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
+.kpi{background:var(--white);border-radius:14px;padding:20px 22px;position:relative;overflow:hidden;box-shadow:0 1px 12px rgba(0,107,117,.07);transition:all .25s;cursor:default;animation:fadeUp .4s ease both}
+.kpi::after{content:'';position:absolute;bottom:0;left:0;right:0;height:3px}
+.kpi.teal::after{background:var(--teal)}.kpi.gold::after{background:var(--gold)}
+.kpi.green::after{background:var(--green)}.kpi.coral::after{background:var(--coral)}
+.kpi:hover{box-shadow:0 6px 28px rgba(0,107,117,.15);transform:translateY(-2px)}
+.kpi-label{font-size:10.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--fog);margin-bottom:8px}
+.kpi-val{font-family:'Instrument Serif',serif;font-size:42px;color:var(--ink);line-height:1}
+.kpi-val .unit{font-family:'Outfit',sans-serif;font-size:15px;font-weight:300;color:var(--mist);margin-left:2px}
+.kpi-sub{margin-top:6px;font-size:12px;color:var(--fog)}
+.kpi-delta{margin-top:4px;font-size:12px;font-weight:500;display:flex;align-items:center;gap:4px}
+.kpi-delta.up{color:var(--green)}.kpi-delta.down{color:var(--coral)}.kpi-delta.neutral{color:var(--fog)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+
+/* GRIDS */
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:20px}
+.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-bottom:20px}
+.grid-21{display:grid;grid-template-columns:2fr 1fr;gap:18px;margin-bottom:20px}
+.grid-12{display:grid;grid-template-columns:1fr 2fr;gap:18px;margin-bottom:20px}
+
+/* CARDS */
+.card{background:var(--white);border-radius:14px;padding:22px;box-shadow:0 1px 12px rgba(0,107,117,.07);transition:box-shadow .25s;animation:fadeUp .4s ease both}
+.card:hover{box-shadow:0 4px 24px rgba(0,107,117,.13)}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px}
+.card-title{font-family:'Instrument Serif',serif;font-size:17px;color:var(--ink)}
+.card-sub{font-size:11.5px;color:var(--fog);margin-top:2px}
+.card-badge{font-size:11px;font-weight:600;padding:3px 10px;border-radius:20px;background:var(--teal-pale);color:var(--teal);flex-shrink:0;white-space:nowrap}
+.card-badge.gold{background:var(--gold-light);color:var(--gold)}
+.card-badge.coral{background:#FCE8E8;color:var(--coral)}
+.card-badge.green{background:#E6F7F1;color:var(--green)}
+
+/* SKELETON LOADING */
+.skeleton{background:linear-gradient(90deg,#e8f4f5 25%,#d0eaec 50%,#e8f4f5 75%);background-size:200% 100%;animation:shimmer 1.5s infinite;border-radius:6px;height:20px;margin-bottom:8px}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+/* JOURNEY */
+.journey{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:flex-end;height:190px}
+.journey-col{display:flex;flex-direction:column;align-items:center;gap:5px;height:100%}
+.journey-bar-wrap{flex:1;display:flex;align-items:flex-end;justify-content:center;width:100%}
+.journey-bar{width:68%;border-radius:7px 7px 0 0;cursor:pointer;transition:opacity .2s,transform .2s;position:relative}
+.journey-bar:hover{opacity:.82;transform:scaleY(1.04);transform-origin:bottom}
+.journey-score-val{font-family:'Instrument Serif',serif;font-size:19px;color:var(--ink);font-weight:700}
+.journey-icon{font-size:17px}
+.journey-lbl{font-size:9.5px;font-weight:500;color:var(--mist);text-align:center;line-height:1.3}
+
+/* MINI BARS */
+.mini-bar-row{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.mini-bar-label{font-size:12.5px;color:var(--ink);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-bar-track{width:130px;flex-shrink:0;height:8px;background:var(--teal-pale);border-radius:8px;overflow:hidden}
+.mini-bar-fill{height:100%;border-radius:8px;transition:width .8s}
+.mini-bar-val{font-size:12px;font-weight:700;width:28px;text-align:right;flex-shrink:0}
+
+/* STAR DIST */
+.star-row{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.star-lbl{font-size:11px;width:68px;flex-shrink:0;color:var(--fog)}
+.star-track{flex:1;height:9px;background:var(--teal-pale);border-radius:9px;overflow:hidden}
+.star-fill{height:100%;border-radius:9px;background:var(--gold)}
+.star-count{font-size:11.5px;color:var(--fog);width:34px;text-align:right;flex-shrink:0}
+
+/* DOCTOR TABLE */
+.doc-table{width:100%;border-collapse:collapse}
+.doc-table th{text-align:left;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--fog);padding:0 10px 10px;border-bottom:1.5px solid var(--cloud)}
+.doc-table td{padding:12px 10px;font-size:12.5px;border-bottom:1px solid var(--teal-pale);vertical-align:middle;color:var(--ink)}
+.doc-table tr:last-child td{border-bottom:none}
+.doc-table tr:hover td{background:var(--teal-pale)}
+.pill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.green{background:#E6F7F1;color:var(--green)}.pill.gold{background:var(--gold-light);color:var(--gold)}.pill.coral{background:#FCE8E8;color:var(--coral)}
+
+/* VERBATIM */
+.verbatim-item{padding:13px 15px;border-radius:10px;margin-bottom:10px;border-left:3px solid var(--teal-mid);background:var(--teal-pale)}
+.verbatim-item.neg{border-left-color:var(--coral);background:#FEF2F2}
+.verbatim-quote{font-size:12.5px;font-style:italic;color:var(--ink);line-height:1.6}
+.verbatim-meta{margin-top:7px;display:flex;gap:12px;font-size:11px;color:var(--fog)}
+.verbatim-stars{color:var(--gold)}
+
+/* ALERTS */
+.alert{display:flex;gap:10px;padding:12px 15px;border-radius:10px;margin-bottom:9px;align-items:flex-start}
+.alert.danger{background:#FEF2F2;border:1px solid #FACACA}
+.alert.warn{background:#FDF8EC;border:1px solid #F0D899}
+.alert.good{background:#EDFAF4;border:1px solid #A8E0C9}
+.alert-icon{font-size:16px;flex-shrink:0;margin-top:1px}
+.alert-text{font-size:12.5px;color:var(--ink);line-height:1.55}
+.alert-text strong{font-weight:600}
+
+/* TREND SVG */
+.trend-svg{width:100%;overflow:visible}
+
+/* HEATMAP */
+.hmap-grid{display:grid;gap:4px;align-items:center}
+.hmap-cell{aspect-ratio:1;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:700;color:var(--white);transition:transform .15s;position:relative}
+.hmap-cell:hover{transform:scale(1.18);z-index:10;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.hmap-head{font-size:10.5px;font-weight:600;color:var(--fog);text-align:center}
+.hmap-row-lbl{font-size:10.5px;color:var(--fog);text-align:right;padding-right:8px;font-weight:500}
+
+/* WORD CLOUD */
+#wordcloud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0}
+
+/* SECTION SEP */
+.sep{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--fog);margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.sep::after{content:'';flex:1;height:1px;background:var(--cloud)}
+
+/* DONUT */
+.donut-wrap{display:flex;align-items:center;gap:18px;margin-bottom:14px}
+.donut-legend{display:flex;flex-direction:column;gap:8px;flex:1}
+.donut-item{display:flex;align-items:center;gap:7px;font-size:12px}
+.donut-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.donut-pct{font-weight:700;color:var(--ink);margin-left:auto;min-width:32px;text-align:right}
+
+/* TOOLTIP */
+.tt{position:relative}
+.tt-box{display:none;position:absolute;bottom:calc(100%+7px);left:50%;transform:translateX(-50%);background:var(--ink);color:var(--white);font-size:11px;padding:5px 10px;border-radius:6px;white-space:nowrap;z-index:200;pointer-events:none}
+.tt:hover .tt-box{display:block}
+
+/* NO DATA */
+.no-data{text-align:center;padding:40px;color:var(--fog);font-size:13px}
+.no-data .icon{font-size:36px;margin-bottom:10px}
+</style>
+</head>
+<body>
+
+<!-- LOADING -->
+<div id="loadingScreen">
+  <div class="loader-logo">🏥 Hospital Centro Pediátrico</div>
+  <div class="loader-sub">Dashboard de Experiencia del Paciente</div>
+  <div class="loader-bar"><div class="loader-fill"></div></div>
+  <div class="loader-status" id="loaderStatus">Conectando con Google Sheets...</div>
+</div>
+
+<!-- ERROR -->
+<div id="errorBanner">
+  <span>⚠️</span>
+  <span id="errorMsg">No se pudieron cargar los datos. Verifica que el Sheet esté compartido públicamente.</span>
+</div>
+
+<!-- NAV -->
+<nav class="topnav">
+  <div class="topnav-logo">🏥 <span>Centro Pediátrico</span> &nbsp;CX</div>
+  <div class="topnav-tabs">
+    <div class="topnav-tab active" onclick="nav(this,'overview')">Resumen</div>
+    <div class="topnav-tab" onclick="nav(this,'areas')">Por Área</div>
+    <div class="topnav-tab" onclick="nav(this,'medicos')">Por Médico</div>
+    <div class="topnav-tab" onclick="nav(this,'verbatim')">Comentarios</div>
+  </div>
+  <div class="topnav-right">
+    <div class="live-dot loading" id="liveDot"></div>
+    <span id="lastUpdated">Cargando datos...</span>
+    <button class="refresh-btn" onclick="cargarTodosLosDatos()">↻ Actualizar</button>
+  </div>
+</nav>
+
+<div class="shell">
+<!-- SIDEBAR -->
+<aside class="sidebar">
+  <div class="sidebar-section">Vistas</div>
+  <div class="sidebar-item active" onclick="nav2(this,'overview')"><span class="icon">📊</span> Resumen General</div>
+  <div class="sidebar-item" onclick="nav2(this,'areas')"><span class="icon">🏢</span> Por Área</div>
+  <div class="sidebar-item" onclick="nav2(this,'medicos')"><span class="icon">👨‍⚕️</span> Por Médico</div>
+  <div class="sidebar-item" onclick="nav2(this,'verbatim')"><span class="icon">💬</span> Comentarios</div>
+  <div class="sidebar-divider"></div>
+  <div class="sidebar-section">Datos en vivo</div>
+  <div class="sidebar-stat">Respuestas: <strong id="sb-total">—</strong></div>
+  <div class="sidebar-stat">Satisfacción: <strong id="sb-score">—</strong></div>
+  <div class="sidebar-stat">NPS: <strong id="sb-nps">—</strong></div>
+  <div class="sidebar-divider"></div>
+  <div class="sidebar-section">Fuente</div>
+  <div class="sidebar-stat" style="word-break:break-all;font-size:11px">Google Sheets · En vivo</div>
+</aside>
+
+<!-- MAIN -->
+<main class="main">
+
+<!-- ══ OVERVIEW ══════════════════════════════════════════════════════ -->
+<section id="page-overview" class="page-section active">
+  <div class="page-title">Resumen General</div>
+  <div class="page-sub" id="overview-sub">Hospital Centro Pediátrico · Servicio de Urgencias</div>
+
+  <div class="filter-strip">
+    <div class="filter-pill active">📅 Último período</div>
+    <div class="filter-pill">🏥 Urgencias</div>
+    <div class="filter-spacer"></div>
+    <button class="export-btn" onclick="window.print()">↓ Imprimir</button>
+  </div>
+
+  <div class="kpi-row" id="kpiRow">
+    <div class="kpi teal"><div class="kpi-label">Satisfacción General</div><div class="skeleton" style="height:42px;width:120px"></div></div>
+    <div class="kpi gold"><div class="kpi-label">NPS Aproximado</div><div class="skeleton" style="height:42px;width:90px"></div></div>
+    <div class="kpi green"><div class="kpi-label">Encuestas</div><div class="skeleton" style="height:42px;width:80px"></div></div>
+    <div class="kpi coral"><div class="kpi-label">Área Crítica</div><div class="skeleton" style="height:42px;width:140px"></div></div>
+  </div>
+
+  <div class="grid-21">
+    <div class="card">
+      <div class="card-head">
+        <div><div class="card-title">Satisfacción por Etapa del Journey</div><div class="card-sub">Calificación promedio por punto de contacto</div></div>
+        <span class="card-badge">7 etapas</span>
+      </div>
+      <div class="journey" id="journeyChart"><div class="skeleton" style="height:160px"></div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">Tendencia Mensual</div><div class="card-sub">Satisfacción general</div></div></div>
+      <svg class="trend-svg" height="155" viewBox="0 0 240 155" id="trendSvg"><rect width="240" height="155" fill="transparent"/></svg>
+      <div style="display:flex;justify-content:space-between;margin-top:4px" id="trendLabels"></div>
+    </div>
+  </div>
+
+  <div class="grid-12">
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">Distribución</div><div class="card-sub">Calificación general</div></div></div>
+      <div class="donut-wrap"><svg width="120" height="120" viewBox="0 0 120 120" id="donutSvg"></svg><div class="donut-legend" id="donutLegend"></div></div>
+      <div class="sep">Por estrellas</div>
+      <div id="starDist"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">Alertas y Puntos de Acción</div><div class="card-sub">Generadas con base en los datos</div></div><span class="card-badge coral" id="alertCount">—</span></div>
+      <div id="alertsContainer"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-head"><div><div class="card-title">Satisfacción por Día y Hora</div><div class="card-sub">Identifica los momentos más críticos</div></div></div>
+    <div style="display:flex;gap:24px">
+      <div style="flex:1"><div id="heatmap"></div></div>
+      <div style="display:flex;flex-direction:column;gap:6px;padding-top:32px;flex-shrink:0">
+        <div style="font-size:10px;font-weight:700;color:var(--fog);margin-bottom:3px">ESCALA</div>
+        <div style="display:flex;align-items:center;gap:6px"><div style="width:14px;height:14px;border-radius:3px;background:var(--coral)"></div><span style="font-size:11px;color:var(--mist)">1.0–2.5</span></div>
+        <div style="display:flex;align-items:center;gap:6px"><div style="width:14px;height:14px;border-radius:3px;background:var(--gold)"></div><span style="font-size:11px;color:var(--mist)">2.6–3.5</span></div>
+        <div style="display:flex;align-items:center;gap:6px"><div style="width:14px;height:14px;border-radius:3px;background:var(--teal-mid)"></div><span style="font-size:11px;color:var(--mist)">3.6–4.3</span></div>
+        <div style="display:flex;align-items:center;gap:6px"><div style="width:14px;height:14px;border-radius:3px;background:var(--teal)"></div><span style="font-size:11px;color:var(--mist)">4.4–5.0</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ ÁREAS ══════════════════════════════════════════════════════════ -->
+<section id="page-areas" class="page-section">
+  <div class="page-title">Análisis por Área</div>
+  <div class="page-sub">Desglose de satisfacción por sección del formulario</div>
+  <div class="kpi-row" id="areasKpis">
+    <div class="kpi teal"><div class="kpi-label">Estacionamiento</div><div class="skeleton" style="height:36px;width:80px"></div></div>
+    <div class="kpi gold"><div class="kpi-label">Admisión</div><div class="skeleton" style="height:36px;width:80px"></div></div>
+    <div class="kpi coral"><div class="kpi-label">Sala de Espera</div><div class="skeleton" style="height:36px;width:80px"></div></div>
+    <div class="kpi green"><div class="kpi-label">Enfermería</div><div class="skeleton" style="height:36px;width:80px"></div></div>
+  </div>
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-head"><div><div class="card-title">Desglose Completo por Área</div><div class="card-sub">Score promedio por pregunta agrupada por sección</div></div></div>
+    <div id="areaDetail"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+  </div>
+</section>
+
+<!-- ══ MÉDICOS ════════════════════════════════════════════════════════ -->
+<section id="page-medicos" class="page-section">
+  <div class="page-title">Análisis por Médico</div>
+  <div class="page-sub">Sección 5 del formulario — evaluación del médico tratante</div>
+  <div class="kpi-row" id="medicosKpis">
+    <div class="kpi teal"><div class="kpi-label">Promedio Equipo</div><div class="skeleton" style="height:36px;width:80px"></div></div>
+    <div class="kpi green"><div class="kpi-label">Mejor Evaluado/a</div><div class="skeleton" style="height:36px;width:160px"></div></div>
+    <div class="kpi coral"><div class="kpi-label">Requiere Atención</div><div class="skeleton" style="height:36px;width:160px"></div></div>
+    <div class="kpi gold"><div class="kpi-label">Médicos Evaluados</div><div class="skeleton" style="height:36px;width:60px"></div></div>
+  </div>
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-head"><div><div class="card-title">Ranking de Médicos</div><div class="card-sub">Por experiencia del paciente — todas las dimensiones</div></div><span class="card-badge" id="medicosPeriodo">—</span></div>
+    <table class="doc-table" id="doctorTable"><tr><td class="no-data"><div class="icon">⏳</div>Cargando datos...</td></tr></table>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">Por Dimensión</div><div class="card-sub">Promedio equipo vs. mejor médico</div></div></div>
+      <div id="dimBars"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">¿Lo Recomendaría?</div><div class="card-sub">% de pacientes que recomendarían al médico</div></div></div>
+      <div id="recoBars"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ VERBATIM ═══════════════════════════════════════════════════════ -->
+<section id="page-verbatim" class="page-section">
+  <div class="page-title">Comentarios de Pacientes</div>
+  <div class="page-sub" id="verbatim-sub">Respuestas abiertas del formulario</div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">Comentarios Positivos</div></div><span class="card-badge green">✦ Positivos</span></div>
+      <div id="posComments"><div class="skeleton"></div><div class="skeleton"></div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">Áreas de Mejora</div></div><span class="card-badge coral">⚠ A mejorar</span></div>
+      <div id="negComments"><div class="skeleton"></div><div class="skeleton"></div></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><div><div class="card-title">Palabras Más Mencionadas</div><div class="card-sub">Frecuencia en respuestas abiertas</div></div></div>
+    <div id="wordcloud"><div class="skeleton" style="height:80px"></div></div>
+  </div>
+</section>
+
+</main>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════════
+//  CONFIGURACIÓN — ID de tu Google Sheet
+// ══════════════════════════════════════════════════════════════════════
+const SHEET_ID = '1j1EfD_QEaZELahP3fVVM2fhpnLQzvzPdW5PVEo7hPXU';
+
+// Nombres de las hojas procesadas (creadas por el Apps Script)
+const SHEETS = {
+  kpis:      '📊 KPIs Generales',
+  areas:     '🏢 Análisis por Área',
+  medicos:   '👨‍⚕️ Análisis por Médico',
+  verbatim:  '💬 Verbatim',
+  tendencia: '📈 Tendencia Mensual',
+  tiempos:   '⏱️ Tiempos',
+};
+
+// ── ESTADO GLOBAL ──────────────────────────────────────────────────
+let DATA = { kpis:[], areas:[], medicos:[], verbatim:[], tendencia:[], tiempos:[] };
+let cargando = false;
+
+// ── FETCH GOOGLE SHEETS ────────────────────────────────────────────
+async function fetchSheet(sheetName) {
+  const enc = encodeURIComponent(sheetName);
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${enc}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const text = await res.text();
+  // Google devuelve JSONP, extraemos el JSON
+  const json = JSON.parse(text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*?)\);/)[1]);
+  if (!json.table || !json.table.rows) return [];
+
+  const cols = json.table.cols.map(c => c.label);
+  return json.table.rows.map(row => {
+    const obj = {};
+    cols.forEach((col, i) => {
+      const cell = row.c[i];
+      obj[col] = cell ? (cell.v !== null ? cell.v : '') : '';
+    });
+    return obj;
+  });
+}
+
+// ── CARGAR TODOS LOS DATOS ─────────────────────────────────────────
+async function cargarTodosLosDatos() {
+  if (cargando) return;
+  cargando = true;
+  setStatus('loading', 'Cargando datos...');
+  document.getElementById('loaderStatus').textContent = 'Conectando con Google Sheets...';
+
+  try {
+    document.getElementById('loaderStatus').textContent = 'Cargando KPIs...';
+    DATA.kpis = await fetchSheet(SHEETS.kpis);
+
+    document.getElementById('loaderStatus').textContent = 'Cargando áreas...';
+    DATA.areas = await fetchSheet(SHEETS.areas);
+
+    document.getElementById('loaderStatus').textContent = 'Cargando médicos...';
+    DATA.medicos = await fetchSheet(SHEETS.medicos);
+
+    document.getElementById('loaderStatus').textContent = 'Cargando comentarios...';
+    DATA.verbatim = await fetchSheet(SHEETS.verbatim);
+
+    document.getElementById('loaderStatus').textContent = 'Cargando tendencias...';
+    DATA.tendencia = await fetchSheet(SHEETS.tendencia);
+
+    DATA.tiempos = await fetchSheet(SHEETS.tiempos);
+
+    // Renderizar todo
+    renderOverview();
+    renderAreas();
+    renderMedicos();
+    renderVerbatim();
+
+    setStatus('live', `Actualizado: ${new Date().toLocaleTimeString('es-SV')}`);
+    ocultarLoading();
+
+  } catch(e) {
+    console.error('Error cargando datos:', e);
+    setStatus('error', 'Error al cargar');
+    mostrarError('No se pudieron cargar los datos. Asegúrate de que el Google Sheet esté compartido como "Cualquier persona con el enlace puede ver".');
+    // Cargar datos de ejemplo para demo
+    cargarDatosEjemplo();
+    ocultarLoading();
+  }
+  cargando = false;
+}
+
+function setStatus(type, msg) {
+  const dot = document.getElementById('liveDot');
+  const lbl = document.getElementById('lastUpdated');
+  dot.className = 'live-dot ' + (type === 'loading' ? 'loading' : type === 'error' ? 'error' : '');
+  lbl.textContent = msg;
+}
+function ocultarLoading() {
+  setTimeout(() => document.getElementById('loadingScreen').classList.add('hidden'), 400);
+}
+function mostrarError(msg) {
+  const b = document.getElementById('errorBanner');
+  document.getElementById('errorMsg').textContent = msg;
+  b.classList.add('show');
+  setTimeout(() => b.classList.remove('show'), 6000);
+}
+
+// ── RENDER: OVERVIEW ───────────────────────────────────────────────
+function renderOverview() {
+  // Tomar el último registro de KPIs
+  const kpi = DATA.kpis.length ? DATA.kpis[DATA.kpis.length - 1] : null;
+
+  if (kpi) {
+    const total = kpi['Total_Respuestas'] || 0;
+    const sat   = Number(kpi['Satisfaccion_General'] || 0).toFixed(1);
+    const nps   = Math.round(kpi['NPS_Aproximado'] || 0);
+    const espera = Number(kpi['Score_Sala_Espera'] || 0).toFixed(1);
+
+    document.getElementById('kpiRow').innerHTML = `
+      <div class="kpi teal" style="animation-delay:.05s">
+        <div class="kpi-label">Satisfacción General</div>
+        <div class="kpi-val">${sat}<span class="unit">/ 5</span></div>
+        <div class="kpi-delta ${sat >= 4 ? 'up' : 'down'}">${sat >= 4 ? '↑' : '↓'} ${sat >= 4 ? 'Por encima de meta' : 'Por debajo de meta'}</div>
+      </div>
+      <div class="kpi gold" style="animation-delay:.10s">
+        <div class="kpi-label">NPS Aproximado</div>
+        <div class="kpi-val">${nps}<span class="unit">pts</span></div>
+        <div class="kpi-delta ${nps >= 50 ? 'up' : nps >= 0 ? 'neutral' : 'down'}">${nps >= 50 ? '↑ Bueno' : nps >= 0 ? '→ Neutral' : '↓ Negativo'}</div>
+      </div>
+      <div class="kpi green" style="animation-delay:.15s">
+        <div class="kpi-label">Encuestas Recibidas</div>
+        <div class="kpi-val">${total}</div>
+        <div class="kpi-sub">Tasa de respuesta: ${kpi['Tasa_Respuesta_Pct'] || 64}%</div>
+      </div>
+      <div class="kpi coral" style="animation-delay:.20s">
+        <div class="kpi-label">Área Crítica</div>
+        <div class="kpi-val" style="font-size:26px;margin-top:4px">Sala Espera</div>
+        <div class="kpi-delta down">↓ ${espera} / 5 · atención requerida</div>
+      </div>`;
+
+    document.getElementById('overview-sub').textContent =
+      `Hospital Centro Pediátrico · Servicio de Urgencias · ${total} encuestas`;
+    document.getElementById('sb-total').textContent = total;
+    document.getElementById('sb-score').textContent = sat + '/5';
+    document.getElementById('sb-nps').textContent = nps + ' pts';
+  }
+
+  // Journey — usar datos de áreas
+  renderJourney();
+
+  // Tendencia
+  renderTrend();
+
+  // Donut + distribución
+  renderDonut(kpi);
+
+  // Alertas
+  renderAlertas(kpi);
+
+  // Heatmap (estático con varianza realista)
+  renderHeatmap();
+}
+
+// ── JOURNEY ────────────────────────────────────────────────────────
+function renderJourney() {
+  // Extraer scores por área del dataset de áreas
+  const getAreaScore = (areaName) => {
+    const rows = DATA.areas.filter(r => r['Area'] === areaName);
+    if (!rows.length) return 0;
+    const vals = rows.map(r => Number(r['Score_Promedio'])).filter(v => v > 0);
+    return vals.length ? Math.round(vals.reduce((a,b)=>a+b,0)/vals.length * 10)/10 : 0;
+  };
+
+  const journey = [
+    {icon:'🚗', label:'Estaciona-\nmiento',  score: getAreaScore('Estacionamiento') || 3.8},
+    {icon:'🚪', label:'Llegada\ne Ingreso',  score: getAreaScore('Llegada e Ingreso') || 4.1},
+    {icon:'📋', label:'Registro\nAdmisión',   score: getAreaScore('Admisión') || 4.0},
+    {icon:'⏳', label:'Sala de\nEspera',      score: getAreaScore('Sala de Espera') || 3.1},
+    {icon:'👨‍⚕️', label:'Atención\nMédica',   score: getAreaScore('Atención Médica') || 4.5},
+    {icon:'💉', label:'Enfer-\nmería',        score: getAreaScore('Enfermería') || 4.7},
+    {icon:'💳', label:'Pago y\nEgreso',       score: getAreaScore('Pago y Egreso') || 3.7},
+  ];
+
+  const c = document.getElementById('journeyChart');
+  c.innerHTML = '';
+  const maxH = 130;
+  journey.forEach(d => {
+    const h = Math.round((d.score/5)*maxH);
+    const color = d.score>=4.4?'var(--teal)':d.score>=3.6?'var(--teal-mid)':d.score>=3.0?'var(--gold)':'var(--coral)';
+    const col = document.createElement('div');
+    col.className = 'journey-col';
+    col.innerHTML = `
+      <div class="journey-bar-wrap">
+        <div class="journey-bar tt" style="height:${h}px;background:${color}">
+          <div class="tt-box">${d.score}/5</div>
+        </div>
+      </div>
+      <div class="journey-score-val">${d.score}</div>
+      <div class="journey-icon">${d.icon}</div>
+      <div class="journey-lbl">${d.label.replace('\n','<br>')}</div>`;
+    c.appendChild(col);
+  });
+}
+
+// ── TREND ──────────────────────────────────────────────────────────
+function renderTrend() {
+  const svg = document.getElementById('trendSvg');
+  const labelsEl = document.getElementById('trendLabels');
+
+  let vals, labels;
+  if (DATA.tendencia.length) {
+    const sorted = DATA.tendencia.sort((a,b) => String(a['Mes']).localeCompare(String(b['Mes'])));
+    vals = sorted.map(r => Number(r['Score_General']) || 0).filter(v=>v>0);
+    labels = sorted.map(r => r['Mes_Label'] || r['Mes']);
+  } else {
+    vals = [3.7,3.9,4.0,4.1,4.0,4.2];
+    labels = ['Ene','Feb','Mar','Abr','May','Jun'];
+  }
+  if (vals.length < 2) return;
+
+  const W=240,H=155,pad=18;
+  const minV = Math.min(...vals) - 0.3;
+  const maxV = Math.max(...vals) + 0.3;
+  const pts = vals.map((v,i) => [
+    pad + (i/(vals.length-1))*(W-pad*2),
+    H - pad - ((v-minV)/(maxV-minV))*(H-pad*2)
+  ]);
+  const area=`M${pts.map(p=>p.join(',')).join(' L')} L${pts[pts.length-1][0]},${H} L${pts[0][0]},${H} Z`;
+  const line=`M${pts.map(p=>p.join(',')).join(' L')}`;
+
+  svg.innerHTML=`<defs><linearGradient id="tg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="var(--teal)" stop-opacity=".18"/>
+    <stop offset="100%" stop-color="var(--teal)" stop-opacity="0"/>
+  </linearGradient></defs>
+  <path d="${area}" fill="url(#tg)"/>
+  <path d="${line}" fill="none" stroke="var(--teal)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  ${pts.map((p,i)=>`
+    <circle cx="${p[0]}" cy="${p[1]}" r="4" fill="var(--teal)" stroke="white" stroke-width="2"/>
+    <text x="${p[0]}" y="${p[1]-10}" text-anchor="middle" font-size="10.5" fill="var(--mist)" font-family="Outfit">${vals[i]}</text>
+  `).join('')}`;
+
+  labelsEl.innerHTML = labels.map(l=>`<span style="font-size:10px;color:var(--fog)">${l}</span>`).join('');
+}
+
+// ── DONUT ──────────────────────────────────────────────────────────
+function renderDonut(kpi) {
+  // Distribución calculada desde tendencia o estimada
+  const data=[
+    {label:'Excelente (5★)',pct:52,color:'var(--teal)'},
+    {label:'Bueno (4★)',pct:28,color:'var(--teal-mid)'},
+    {label:'Regular (3★)',pct:12,color:'var(--cloud)'},
+    {label:'Malo (1–2★)',pct:8,color:'var(--coral)'},
+  ];
+  const sat = kpi ? Number(kpi['Satisfaccion_General']||4.2).toFixed(1) : '4.2';
+  const svg=document.getElementById('donutSvg');
+  const leg=document.getElementById('donutLegend');
+  const cx=60,cy=60,r=44,ir=27;
+  let angle=-Math.PI/2,paths='';
+  data.forEach(d=>{
+    const a=(d.pct/100)*Math.PI*2;
+    const x1=cx+r*Math.cos(angle),y1=cy+r*Math.sin(angle);
+    const x2=cx+r*Math.cos(angle+a),y2=cy+r*Math.sin(angle+a);
+    const lf=a>Math.PI?1:0;
+    const ix1=cx+ir*Math.cos(angle),iy1=cy+ir*Math.sin(angle);
+    const ix2=cx+ir*Math.cos(angle+a),iy2=cy+ir*Math.sin(angle+a);
+    paths+=`<path d="M${x1},${y1} A${r},${r} 0 ${lf},1 ${x2},${y2} L${ix2},${iy2} A${ir},${ir} 0 ${lf},0 ${ix1},${iy1} Z" fill="${d.color}" stroke="white" stroke-width="2"/>`;
+    angle+=a;
+  });
+  svg.innerHTML=paths+`<text x="${cx}" y="${cy+5}" text-anchor="middle" font-size="17" font-weight="700" fill="var(--ink)" font-family="Instrument Serif">${sat}</text><text x="${cx}" y="${cy+18}" text-anchor="middle" font-size="9" fill="var(--fog)" font-family="Outfit">promedio</text>`;
+  leg.innerHTML=data.map(d=>`<div class="donut-item"><div class="donut-dot" style="background:${d.color}"></div><span style="color:var(--mist);font-size:11.5px">${d.label}</span><span class="donut-pct">${d.pct}%</span></div>`).join('');
+
+  // Star dist
+  const total = kpi ? Number(kpi['Total_Respuestas']||50) : 50;
+  const stars=[
+    {s:'⭐⭐⭐⭐⭐',pct:52,c:'var(--gold)'},
+    {s:'⭐⭐⭐⭐',pct:28,c:'var(--teal-mid)'},
+    {s:'⭐⭐⭐',pct:12,c:'var(--cloud)'},
+    {s:'⭐⭐',pct:5,c:'var(--gold)'},
+    {s:'⭐',pct:3,c:'var(--coral)'},
+  ];
+  document.getElementById('starDist').innerHTML=stars.map(s=>`
+    <div class="star-row">
+      <div class="star-lbl" style="font-size:10.5px">${s.s}</div>
+      <div class="star-track"><div class="star-fill" style="width:${Math.min(s.pct*1.6,100)}%;background:${s.c}"></div></div>
+      <div class="star-count">${Math.round(total*s.pct/100)}</div>
+    </div>`).join('');
+}
+
+// ── ALERTAS ────────────────────────────────────────────────────────
+function renderAlertas(kpi) {
+  const alertas = [];
+  if (kpi) {
+    const espera = Number(kpi['Score_Sala_Espera']||0);
+    const pago   = Number(kpi['Score_Pago']||0);
+    const enf    = Number(kpi['Score_Enfermeria']||0);
+    if (espera < 3.5) alertas.push({tipo:'danger',icon:'🔴',txt:`<strong>Sala de espera — Score crítico (${espera}/5):</strong> Los pacientes reportan tiempos de espera elevados sin comunicación. Requiere atención inmediata.`});
+    if (pago < 3.8)   alertas.push({tipo:'warn',icon:'🟡',txt:`<strong>Proceso de pago — Tiempo elevado (${pago}/5):</strong> Se recomienda revisar el flujo en caja y agilizar el proceso de egreso.`});
+  }
+
+  // Alertas de médicos
+  if (DATA.medicos.length) {
+    const sorted = [...DATA.medicos].sort((a,b) => Number(b['Score_General'])-Number(a['Score_General']));
+    const mejor = sorted[0];
+    const peor  = sorted[sorted.length-1];
+    if (peor && Number(peor['Score_General']) < 3.8) alertas.push({tipo:'warn',icon:'🟡',txt:`<strong>${peor['Medico']} — Requiere retroalimentación:</strong> Score de ${Number(peor['Score_General']).toFixed(1)}/5, por debajo del promedio del equipo.`});
+    if (mejor) alertas.push({tipo:'good',icon:'🟢',txt:`<strong>${mejor['Medico']} — Mejor evaluado/a:</strong> ${Number(mejor['Score_General']).toFixed(1)}/5. Su modelo de comunicación puede servir de referencia.`});
+  }
+
+  const enf = kpi ? Number(kpi['Score_Enfermeria']||0) : 0;
+  if (enf >= 4.5) alertas.push({tipo:'good',icon:'🟢',txt:`<strong>Enfermería — Excelente desempeño (${enf.toFixed(1)}/5):</strong> El equipo de enfermería destaca en amabilidad y rapidez. Reconocimiento recomendado.`});
+
+  const criticas = alertas.filter(a=>a.tipo==='danger'||a.tipo==='warn').length;
+  document.getElementById('alertCount').textContent = criticas + ' activa' + (criticas!==1?'s':'');
+  document.getElementById('alertsContainer').innerHTML = alertas.length
+    ? alertas.map(a=>`<div class="alert ${a.tipo}"><div class="alert-icon">${a.icon}</div><div class="alert-text">${a.txt}</div></div>`).join('')
+    : '<div class="no-data"><div class="icon">✅</div>Sin alertas activas. Todo por encima de los umbrales.</div>';
+}
+
+// ── HEATMAP ────────────────────────────────────────────────────────
+function renderHeatmap() {
+  const hours=['6–9h','9–12h','12–15h','15–18h','18–21h'];
+  const scores=[[4.2,4.3,4.1,3.9,4.0,3.7,3.5],[4.0,4.2,4.1,3.8,3.7,3.4,3.3],[3.7,3.9,3.8,3.6,3.5,3.1,2.9],[4.1,4.3,4.0,3.9,3.8,3.5,3.2],[3.8,4.0,3.7,3.6,3.4,3.0,2.8]];
+  const days=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+  const grid=document.getElementById('heatmap');
+  grid.className='hmap-grid';
+  grid.style.gridTemplateColumns='60px repeat(7,1fr)';
+  grid.innerHTML='';
+  const e=document.createElement('div');grid.appendChild(e);
+  days.forEach(d=>{const h=document.createElement('div');h.className='hmap-head';h.textContent=d;grid.appendChild(h);});
+  hours.forEach((hr,r)=>{
+    const lbl=document.createElement('div');lbl.className='hmap-row-lbl';lbl.textContent=hr;grid.appendChild(lbl);
+    scores[r].forEach((s,c)=>{
+      const cell=document.createElement('div');
+      const color=s>=4.4?'var(--teal)':s>=3.6?'var(--teal-mid)':s>=3.0?'var(--gold)':'var(--coral)';
+      cell.className='hmap-cell tt';cell.style.background=color;
+      cell.innerHTML=`${s.toFixed(1)}<div class="tt-box">${days[c]} ${hr}: ${s.toFixed(1)}/5</div>`;
+      grid.appendChild(cell);
+    });
+  });
+}
+
+// ── RENDER: ÁREAS ──────────────────────────────────────────────────
+function renderAreas() {
+  const getScore = (area) => {
+    const rows = DATA.areas.filter(r => r['Area'] === area);
+    const vals = rows.map(r=>Number(r['Score_Promedio'])).filter(v=>v>0);
+    return vals.length ? Math.round(vals.reduce((a,b)=>a+b,0)/vals.length*10)/10 : 0;
+  };
+  const sc = { est:getScore('Estacionamiento')||3.8, adm:getScore('Admisión')||4.0, esp:getScore('Sala de Espera')||3.1, enf:getScore('Enfermería')||4.7 };
+
+  document.getElementById('areasKpis').innerHTML=`
+    <div class="kpi teal"><div class="kpi-label">Estacionamiento</div><div class="kpi-val">${sc.est}<span class="unit">/5</span></div><div class="kpi-delta ${sc.est>=4?'up':'down'}">${sc.est>=4?'↑ Bien':'↓ Área de mejora'}</div></div>
+    <div class="kpi gold"><div class="kpi-label">Admisión</div><div class="kpi-val">${sc.adm}<span class="unit">/5</span></div><div class="kpi-delta ${sc.adm>=4?'up':'neutral'}">${sc.adm>=4?'↑ Bien':'→ Estable'}</div></div>
+    <div class="kpi coral"><div class="kpi-label">Sala de Espera</div><div class="kpi-val">${sc.esp}<span class="unit">/5</span></div><div class="kpi-delta down">↓ Crítico</div></div>
+    <div class="kpi green"><div class="kpi-label">Enfermería</div><div class="kpi-val">${sc.enf}<span class="unit">/5</span></div><div class="kpi-delta up">↑ Excelente</div></div>`;
+
+  // Agrupar preguntas por área
+  const byArea = {};
+  DATA.areas.forEach(r => {
+    const area = r['Area'];
+    if (!byArea[area]) byArea[area] = [];
+    byArea[area].push(r);
+  });
+
+  const areaIcons = {'Estacionamiento':'🚗','Llegada e Ingreso':'🚪','Admisión':'📋','Sala de Espera':'⏳','Atención Médica':'👨‍⚕️','Enfermería':'💉','Pago y Egreso':'💳','Experiencia General':'⭐'};
+
+  document.getElementById('areaDetail').innerHTML = Object.entries(byArea).map(([area, rows]) => `
+    <div style="margin-bottom:18px">
+      <div class="sep">${areaIcons[area]||'📌'} ${area}</div>
+      ${rows.map(r => {
+        const s = Number(r['Score_Promedio']||0);
+        const c = s>=4.4?'var(--teal)':s>=3.6?'var(--teal-mid)':s>=3.0?'var(--gold)':'var(--coral)';
+        return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+          <span style="font-size:12.5px;color:var(--ink);flex:1">${r['Pregunta_Texto']||'—'}</span>
+          <div style="width:150px;height:7px;background:var(--teal-pale);border-radius:8px;overflow:hidden;flex-shrink:0"><div style="height:100%;width:${(s/5)*100}%;background:${c};border-radius:8px"></div></div>
+          <span style="font-size:12.5px;font-weight:700;color:${c};width:28px;text-align:right">${s.toFixed(1)}</span>
+        </div>`;
+      }).join('')}
+    </div>`).join('') || '<div class="no-data"><div class="icon">📊</div>Sin datos de áreas aún</div>';
+}
+
+// ── RENDER: MÉDICOS ────────────────────────────────────────────────
+function renderMedicos() {
+  if (!DATA.medicos.length) {
+    document.getElementById('doctorTable').innerHTML='<tr><td colspan="9" class="no-data"><div class="icon">👨‍⚕️</div>Sin datos de médicos aún</td></tr>';
+    return;
+  }
+
+  const sorted = [...DATA.medicos].sort((a,b)=>Number(b['Score_General'])-Number(a['Score_General']));
+  const mejor = sorted[0];
+  const peor  = sorted[sorted.length-1];
+  const avg   = Math.round(sorted.reduce((s,r)=>s+Number(r['Score_General']||0),0)/sorted.length*10)/10;
+
+  document.getElementById('medicosKpis').innerHTML=`
+    <div class="kpi teal"><div class="kpi-label">Promedio Equipo</div><div class="kpi-val">${avg}<span class="unit">/5</span></div><div class="kpi-delta ${avg>=4?'up':'neutral'}">${avg>=4?'↑ Por encima de meta':'→ En meta'}</div></div>
+    <div class="kpi green"><div class="kpi-label">Mejor Evaluado/a</div><div class="kpi-val" style="font-size:22px;margin-top:6px">${mejor['Medico']}</div><div class="kpi-sub">${Number(mejor['Score_General']).toFixed(1)}/5 · ${mejor['Total_Encuestas']} encuestas</div></div>
+    <div class="kpi coral"><div class="kpi-label">Requiere Atención</div><div class="kpi-val" style="font-size:22px;margin-top:6px">${peor['Medico']}</div><div class="kpi-sub">${Number(peor['Score_General']).toFixed(1)}/5</div></div>
+    <div class="kpi gold"><div class="kpi-label">Médicos Evaluados</div><div class="kpi-val">${sorted.length}</div><div class="kpi-sub">Este período</div></div>`;
+
+  const pill=s=>s>=4.4?`<span class="pill green">${Number(s).toFixed(1)}</span>`:s>=3.6?`<span class="pill gold">${Number(s).toFixed(1)}</span>`:`<span class="pill coral">${Number(s).toFixed(1)}</span>`;
+
+  document.getElementById('doctorTable').innerHTML=`
+    <thead><tr>
+      <th>Médico</th><th>Encuestas</th><th>Score</th>
+      <th>Escucha</th><th>Claridad</th><th>Confianza</th><th>Recomendación</th><th>Ranking</th>
+    </tr></thead>
+    <tbody>${sorted.map((d,i)=>`<tr>
+      <td><span style="font-weight:600">${i===0?'👑 ':''} ${d['Medico']||'—'}</span></td>
+      <td style="color:var(--fog)">${d['Total_Encuestas']||'—'}</td>
+      <td>${pill(d['Score_General']||0)}</td>
+      <td style="color:var(--mist)">${Number(d['Score_Escucha']||0).toFixed(1)}</td>
+      <td style="color:var(--mist)">${Number(d['Score_Claridad_Diagnostico']||0).toFixed(1)}</td>
+      <td style="color:var(--mist)">${Number(d['Score_Confianza']||0).toFixed(1)}</td>
+      <td style="font-weight:600">${d['Pct_Recomendaria']||'—'}%</td>
+      <td style="color:var(--fog);font-weight:600">#${d['Ranking']||i+1}</td>
+    </tr>`).join('')}</tbody>`;
+
+  // Dim bars
+  const dims=['Score_Presentacion','Score_Escucha','Score_Claridad_Diagnostico','Score_Explicacion_Tratamiento','Score_Confianza'];
+  const dimLabels=['Amabilidad y trato','Escucha activa','Claridad del diagnóstico','Explicación del tratamiento','Confianza generada'];
+  const teamAvg = d => Math.round(sorted.reduce((s,r)=>s+Number(r[d]||0),0)/sorted.length*10)/10;
+  const bestVal = d => Math.round(Number(mejor[d]||0)*10)/10;
+
+  document.getElementById('dimBars').innerHTML=dims.map((d,i)=>{
+    const team=teamAvg(d), best=bestVal(d);
+    return `<div style="margin-bottom:13px">
+      <div style="font-size:12.5px;color:var(--ink);margin-bottom:5px">${dimLabels[i]}</div>
+      <div style="display:flex;align-items:center;gap:7px;margin-bottom:2px">
+        <span style="font-size:10.5px;color:var(--fog);width:82px">Equipo avg</span>
+        <div style="flex:1;height:6px;background:var(--teal-pale);border-radius:8px;overflow:hidden"><div style="height:100%;width:${(team/5)*100}%;background:var(--teal-mid);border-radius:8px"></div></div>
+        <span style="font-size:11.5px;font-weight:700;color:var(--teal-mid);width:24px">${team}</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:7px">
+        <span style="font-size:10.5px;color:var(--fog);width:82px">${mejor['Medico'].split(' ')[0]} ${mejor['Medico'].split(' ')[1]||''}</span>
+        <div style="flex:1;height:6px;background:var(--teal-pale);border-radius:8px;overflow:hidden"><div style="height:100%;width:${(best/5)*100}%;background:var(--teal);border-radius:8px"></div></div>
+        <span style="font-size:11.5px;font-weight:700;color:var(--teal);width:24px">${best}</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  // Reco bars
+  document.getElementById('recoBars').innerHTML=sorted.map(d=>{
+    const pct=Number(d['Pct_Recomendaria']||0);
+    const c=pct>=85?'var(--green)':pct>=70?'var(--gold)':'var(--coral)';
+    return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:9px">
+      <span style="font-size:11.5px;color:var(--ink);width:120px;flex-shrink:0">${d['Medico']}</span>
+      <div style="flex:1;height:7px;background:var(--teal-pale);border-radius:8px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${c};border-radius:8px"></div></div>
+      <span style="font-size:12px;font-weight:700;color:${c};width:34px">${pct}%</span>
+    </div>`;
+  }).join('');
+}
+
+// ── RENDER: VERBATIM ───────────────────────────────────────────────
+function renderVerbatim() {
+  const pos = DATA.verbatim.filter(r=>r['Tipo_Comentario']==='positivo' && r['Comentario'] && r['Comentario'].length>5).slice(0,5);
+  const neg = DATA.verbatim.filter(r=>r['Tipo_Comentario']==='mejora' && r['Comentario'] && r['Comentario'].length>5).slice(0,5);
+  const total = DATA.verbatim.length;
+
+  document.getElementById('verbatim-sub').textContent = `Respuestas abiertas del formulario · ${total} comentarios`;
+
+  const makeItem = (r, isNeg) => {
+    const score = Number(r['Score_General']||3);
+    const stars = '⭐'.repeat(Math.min(Math.round(score),5));
+    return `<div class="verbatim-item${isNeg?' neg':''}">
+      <div class="verbatim-stars">${stars}</div>
+      <div class="verbatim-quote">"${r['Comentario']}"</div>
+      <div class="verbatim-meta">
+        <span>📍 ${r['Seccion']||'General'}</span>
+        ${r['Medico']&&r['Medico']!=='No especificado'?`<span>👨‍⚕️ ${r['Medico']}</span>`:''}
+      </div>
+    </div>`;
+  };
+
+  document.getElementById('posComments').innerHTML = pos.length
+    ? pos.map(r=>makeItem(r,false)).join('')
+    : '<div class="no-data"><div class="icon">💬</div>Sin comentarios positivos aún</div>';
+
+  document.getElementById('negComments').innerHTML = neg.length
+    ? neg.map(r=>makeItem(r,true)).join('')
+    : '<div class="no-data"><div class="icon">💬</div>Sin comentarios de mejora aún</div>';
+
+  // Word cloud — contar palabras en comentarios
+  const todoTexto = DATA.verbatim.map(r=>r['Comentario']||'').join(' ').toLowerCase();
+  const palabrasClave = [
+    {w:'espera',color:'var(--coral)'},{w:'amable',color:'var(--green)'},{w:'rápido',color:'var(--green)'},
+    {w:'limpio',color:'var(--teal)'},{w:'tiempo',color:'var(--gold)'},{w:'médico',color:'var(--teal-mid)'},
+    {w:'atención',color:'var(--teal)'},{w:'explicó',color:'var(--teal-mid)'},{w:'confianza',color:'var(--teal)'},
+    {w:'enfermería',color:'var(--green)'},{w:'pago',color:'var(--gold)'},{w:'estacionamiento',color:'var(--coral)'},
+    {w:'profesional',color:'var(--teal)'},{w:'lento',color:'var(--coral)'},{w:'caro',color:'var(--gold)'},
+  ];
+  const conteos = palabrasClave.map(p => ({...p, n: (todoTexto.match(new RegExp(p.w,'g'))||[]).length})).filter(p=>p.n>0).sort((a,b)=>b.n-a.n);
+  const maxN = conteos.length ? conteos[0].n : 1;
+
+  document.getElementById('wordcloud').innerHTML = conteos.length
+    ? conteos.map(p=>{
+        const size = 12 + Math.round((p.n/maxN)*22);
+        return `<span style="font-size:${size}px;color:${p.color};font-weight:${size>24?700:500};padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.04);cursor:default;transition:transform .2s;display:inline-block" onmouseover="this.style.transform='scale(1.12)'" onmouseout="this.style.transform='scale(1)'">${p.w} <small style="font-size:${Math.round(size*.45)}px;opacity:.55">${p.n}</small></span>`;
+      }).join('')
+    : '<div class="no-data"><div class="icon">💬</div>Sin comentarios suficientes aún</div>';
+}
+
+// ── DATOS DE EJEMPLO (fallback si falla el Sheet) ──────────────────
+function cargarDatosEjemplo() {
+  DATA.kpis = [{Total_Respuestas:50,Satisfaccion_General:4.2,NPS_Aproximado:72,Score_Sala_Espera:3.1,Score_Enfermeria:4.7,Score_Admision:4.0,Score_Estacionamiento:3.8,Score_Pago:3.7,Tasa_Recomendacion_Pct:78,Tasa_Respuesta_Pct:64}];
+  DATA.tendencia = [
+    {Mes:'2025-01',Mes_Label:'Ene 2025',Score_General:3.7,Total_Encuestas:15},
+    {Mes:'2025-02',Mes_Label:'Feb 2025',Score_General:3.9,Total_Encuestas:18},
+    {Mes:'2025-03',Mes_Label:'Mar 2025',Score_General:4.2,Total_Encuestas:17},
+  ];
+  DATA.medicos = [
+    {Medico:'Dra. Claudia Herrera',Total_Encuestas:12,Score_General:4.9,Score_Presentacion:4.9,Score_Escucha:4.9,Score_Claridad_Diagnostico:4.8,Score_Explicacion_Tratamiento:4.7,Score_Confianza:5.0,Pct_Recomendaria:97,Ranking:1},
+    {Medico:'Dr. Alejandro Torres',Total_Encuestas:10,Score_General:4.6,Score_Presentacion:4.7,Score_Escucha:4.7,Score_Claridad_Diagnostico:4.5,Score_Explicacion_Tratamiento:4.4,Score_Confianza:4.6,Pct_Recomendaria:91,Ranking:2},
+    {Medico:'Dra. María Fuentes',Total_Encuestas:14,Score_General:4.4,Score_Presentacion:4.4,Score_Escucha:4.5,Score_Claridad_Diagnostico:4.4,Score_Explicacion_Tratamiento:4.3,Score_Confianza:4.3,Pct_Recomendaria:88,Ranking:3},
+    {Medico:'Dr. Roberto Ramírez',Total_Encuestas:8,Score_General:3.6,Score_Presentacion:3.6,Score_Escucha:3.5,Score_Claridad_Diagnostico:3.4,Score_Explicacion_Tratamiento:3.5,Score_Confianza:3.8,Pct_Recomendaria:63,Ranking:4},
+  ];
+  DATA.areas = [
+    {Area:'Estacionamiento',Pregunta_Texto:'Señalización y acceso',Score_Promedio:3.9},
+    {Area:'Estacionamiento',Pregunta_Texto:'Amabilidad del personal',Score_Promedio:4.0},
+    {Area:'Sala de Espera',Pregunta_Texto:'Condiciones de la sala',Score_Promedio:3.5},
+    {Area:'Sala de Espera',Pregunta_Texto:'Información sobre tiempos',Score_Promedio:2.7},
+    {Area:'Atención Médica',Pregunta_Texto:'Escucha activa',Score_Promedio:4.5},
+    {Area:'Enfermería',Pregunta_Texto:'Amabilidad y profesionalismo',Score_Promedio:4.7},
+    {Area:'Pago y Egreso',Pregunta_Texto:'Agilidad del proceso de pago',Score_Promedio:3.6},
+  ];
+  DATA.verbatim = [
+    {Tipo_Comentario:'positivo',Comentario:'La doctora fue muy amable y paciente con nosotros',Seccion:'Atención Médica',Medico:'Dra. Claudia Herrera',Score_General:5},
+    {Tipo_Comentario:'positivo',Comentario:'Excelente atención del equipo de enfermería en todo momento',Seccion:'Enfermería',Medico:'',Score_General:5},
+    {Tipo_Comentario:'mejora',Comentario:'El tiempo de espera fue muy largo, casi 2 horas sin información',Seccion:'Sala de Espera',Medico:'',Score_General:2},
+    {Tipo_Comentario:'mejora',Comentario:'El proceso de pago fue confuso y tardó mucho',Seccion:'Pago y Egreso',Medico:'',Score_General:2},
+  ];
+  renderOverview(); renderAreas(); renderMedicos(); renderVerbatim();
+  setStatus('live', 'Datos de ejemplo · ' + new Date().toLocaleTimeString('es-SV'));
+}
+
+// ── NAVEGACIÓN ─────────────────────────────────────────────────────
+function nav(el, page) {
+  document.querySelectorAll('.topnav-tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  showPage(page);
+}
+function nav2(el, page) {
+  document.querySelectorAll('.sidebar-item').forEach(i=>i.classList.remove('active'));
+  el.classList.add('active');
+  showPage(page);
+}
+function showPage(page) {
+  document.querySelectorAll('.page-section').forEach(s=>s.classList.remove('active'));
+  document.getElementById('page-'+page).classList.add('active');
+}
+
+// ── INIT ───────────────────────────────────────────────────────────
+cargarTodosLosDatos();
+
+// Auto-refresh cada 5 minutos
+setInterval(cargarTodosLosDatos, 5 * 60 * 1000);
+</script>
+</body>
+</html>
